@@ -3363,13 +3363,48 @@ func (e *Engine) cmdNew(p Platform, msg *Message, args []string) {
 	}
 }
 
-// cmdContinue creates a new session that continues from the most recent agent session.
-// This is equivalent to `claude --continue` — it forks the most recent session in the workspace.
+// cmdContinue creates a new session that continues from a specified agent session
+// or the most recent one if no index is provided.
+// This is equivalent to `claude --continue --fork-session` — it forks the specified session.
+// Usage: /continue [number]
+//   - /continue       → fork from most recent session
+//   - /continue 1     → fork from session #1 (as shown in /list)
 func (e *Engine) cmdContinue(p Platform, msg *Message, args []string) {
-	_, sessions, interactiveKey, err := e.commandContext(p, msg)
+	agent, sessions, interactiveKey, err := e.commandContext(p, msg)
 	if err != nil {
 		e.reply(p, msg.ReplyCtx, e.i18n.Tf(MsgWsResolutionError, err))
 		return
+	}
+
+	// Get all agent sessions to resolve the index
+	agentSessions, err := agent.ListSessions(e.ctx)
+	if err != nil {
+		e.reply(p, msg.ReplyCtx, e.i18n.Tf(MsgError, err))
+		return
+	}
+
+	if len(agentSessions) == 0 {
+		e.reply(p, msg.ReplyCtx, e.i18n.T(MsgListEmpty))
+		return
+	}
+
+	// Determine which session to continue from
+	var targetSession *AgentSessionInfo
+	var sessionIndex int // 1-based index for display
+
+	if len(args) == 0 {
+		// No argument: use the most recent session (first in the sorted list)
+		targetSession = &agentSessions[0]
+		sessionIndex = 1
+	} else {
+		// Parse the index argument
+		idx, parseErr := strconv.Atoi(strings.TrimSpace(args[0]))
+		if parseErr != nil || idx < 1 || idx > len(agentSessions) {
+			e.reply(p, msg.ReplyCtx, e.i18n.Tf(MsgContinueSessionNotFound, idx))
+			return
+		}
+		targetSession = &agentSessions[idx-1]
+		sessionIndex = idx
 	}
 
 	slog.Info("cmdContinue: cleaning up old session", "session_key", msg.SessionKey)
@@ -3382,13 +3417,22 @@ func (e *Engine) cmdContinue(p Platform, msg *Message, args []string) {
 	old.ClearHistory()
 	sessions.Save()
 
-	// Create new session with ContinueSession marker
-	// This tells the agent to use --continue flag to resume the most recent session
+	// Create new session and set the target session ID
+	// This tells the agent to fork from the specified session
 	sessions.NewSession(msg.SessionKey, "")
 	session := sessions.GetOrCreateActive(msg.SessionKey)
-	session.SetAgentSessionID(ContinueSession, "")
+	session.SetAgentSessionID(targetSession.ID, "")
 
-	e.reply(p, msg.ReplyCtx, e.i18n.T(MsgContinueSession))
+	// Display name: custom name if set, otherwise summary
+	displayName := sessions.GetSessionName(targetSession.ID)
+	if displayName == "" {
+		displayName = targetSession.Summary
+		if displayName == "" {
+			displayName = "(empty)"
+		}
+	}
+
+	e.reply(p, msg.ReplyCtx, e.i18n.Tf(MsgContinueSessionByIndex, sessionIndex, displayName))
 }
 
 const listPageSize = 20
@@ -6505,17 +6549,38 @@ func (e *Engine) executeCardAction(cmd, args, sessionKey string) {
 
 	case "/continue":
 		interactiveKey := e.interactiveKeyForSessionKey(sessionKey)
-		_, sessions := e.sessionContextForKey(sessionKey)
+		agent, sessions := e.sessionContextForKey(sessionKey)
 		e.cleanupInteractiveState(interactiveKey)
+
+		// Get all agent sessions to resolve the index
+		agentSessions, err := agent.ListSessions(e.ctx)
+		if err != nil || len(agentSessions) == 0 {
+			return
+		}
+
+		// Determine which session to continue from
+		var targetSession *AgentSessionInfo
+		if args == "" {
+			// No argument: use the most recent session
+			targetSession = &agentSessions[0]
+		} else {
+			// Parse the index argument
+			idx, parseErr := strconv.Atoi(strings.TrimSpace(args))
+			if parseErr != nil || idx < 1 || idx > len(agentSessions) {
+				return
+			}
+			targetSession = &agentSessions[idx-1]
+		}
+
 		// Clear old session
 		old := sessions.GetOrCreateActive(sessionKey)
 		old.SetAgentSessionID("", "")
 		old.ClearHistory()
 		sessions.Save()
-		// Create new session with ContinueSession marker
+		// Create new session with the target session ID
 		sessions.NewSession(sessionKey, "")
 		session := sessions.GetOrCreateActive(sessionKey)
-		session.SetAgentSessionID(ContinueSession, "")
+		session.SetAgentSessionID(targetSession.ID, "")
 
 	case "/delete-mode":
 		e.executeDeleteModeAction(sessionKey, args)

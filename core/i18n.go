@@ -391,10 +391,13 @@ const (
 	MsgAliasNotFound   MsgKey = "alias_not_found"
 	MsgAliasUsage      MsgKey = "alias_usage"
 
-	MsgNewSessionCreated     MsgKey = "new_session_created"
-	MsgNewSessionCreatedName MsgKey = "new_session_created_name"
-	MsgContinueSession       MsgKey = "continue_session"
-	MsgSessionAutoResetIdle  MsgKey = "session_auto_reset_idle"
+	MsgNewSessionCreated      MsgKey = "new_session_created"
+	MsgNewSessionCreatedName  MsgKey = "new_session_created_name"
+	MsgContinueSession        MsgKey = "continue_session"
+	MsgContinueSessionByIndex MsgKey = "continue_session_by_index"
+	MsgContinueSessionNotFound MsgKey = "continue_session_not_found"
+	MsgContinueSessionUsage   MsgKey = "continue_session_usage"
+	MsgSessionAutoResetIdle   MsgKey = "session_auto_reset_idle"
 
 	MsgDeleteUsage              MsgKey = "delete_usage"
 	MsgDeleteSuccess            MsgKey = "delete_success"
@@ -2708,6 +2711,27 @@ var messages = map[MsgKey]map[Language]string{
 		LangTraditionalChinese: "🔄 正在繼續你最近的會話...",
 		LangJapanese:           "🔄 最新のセッションから続行します...",
 		LangSpanish:            "🔄 Continuando desde tu sesión más reciente...",
+	},
+	MsgContinueSessionByIndex: {
+		LangEnglish:            "🔄 Continuing from session #%d: **%s**...",
+		LangChinese:            "🔄 正在从会话 #%d 继续：**%s**...",
+		LangTraditionalChinese: "🔄 正在從會話 #%d 繼續：**%s**...",
+		LangJapanese:           "🔄 セッション #%d から続行します：**%s**...",
+		LangSpanish:            "🔄 Continuando desde la sesión #%d: **%s**...",
+	},
+	MsgContinueSessionNotFound: {
+		LangEnglish:            "❌ Session #%d not found. Use `/list` to see available sessions.",
+		LangChinese:            "❌ 会话 #%d 不存在。使用 `/list` 查看可用会话。",
+		LangTraditionalChinese: "❌ 會話 #%d 不存在。使用 `/list` 查看可用會話。",
+		LangJapanese:           "❌ セッション #%d が見つかりません。`/list` で利用可能なセッションを確認してください。",
+		LangSpanish:            "❌ Sesión #%d no encontrada. Usa `/list` para ver sesiones disponibles.",
+	},
+	MsgContinueSessionUsage: {
+		LangEnglish:            "Usage: `/continue [number]`\n  `/continue` — continue from most recent session\n  `/continue 1` — fork from session #1",
+		LangChinese:            "用法：`/continue [序号]`\n  `/continue` — 从最近的会话继续\n  `/continue 1` — 从会话 #1 fork 新分支",
+		LangTraditionalChinese: "用法：`/continue [序號]`\n  `/continue` — 從最近的會話繼續\n  `/continue 1` — 從會話 #1 fork 新分支",
+		LangJapanese:           "使い方：`/continue [番号]`\n  `/continue` — 最新のセッションから続行\n  `/continue 1` — セッション #1 からフォーク",
+		LangSpanish:            "Uso: `/continue [número]`\n  `/continue` — continuar desde la sesión más reciente\n  `/continue 1` — bifurcar desde sesión #1",
 	},
 	MsgSessionAutoResetIdle: {
 		LangEnglish:            "⏰ Session auto-reset after %d minute(s) of inactivity.",

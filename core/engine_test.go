@@ -7523,17 +7523,22 @@ func TestCmdSwitch_ByName(t *testing.T) {
 
 func TestCmdContinue_CreatesContinueSession(t *testing.T) {
 	p := &stubPlatformEngine{n: "test"}
-	agent := &stubAgent{}
+	agent := &switchableAgent{
+		sessions: []AgentSessionInfo{
+			{ID: "sess-aaa", Summary: "First session", MessageCount: 5},
+			{ID: "sess-bbb", Summary: "Second session", MessageCount: 3},
+		},
+	}
 	e := NewEngine("test", agent, []Platform{p}, "", LangEnglish)
 
 	msg := &Message{SessionKey: "test:ch:user1", Content: "/continue", ReplyCtx: "ctx"}
 	e.handleCommand(p, msg, msg.Content)
 
-	// Verify reply contains continue message
+	// Verify reply contains continue message (most recent)
 	sent := p.getSent()
 	foundContinue := false
 	for _, s := range sent {
-		if strings.Contains(s, e.i18n.T(MsgContinueSession)) {
+		if strings.Contains(s, "First session") {
 			foundContinue = true
 		}
 	}
@@ -7541,10 +7546,69 @@ func TestCmdContinue_CreatesContinueSession(t *testing.T) {
 		t.Fatalf("expected continue confirmation, got %v", sent)
 	}
 
-	// Verify session was created
+	// Verify session was created and points to the most recent session (first in list)
 	_, sessions := e.sessionContextForKey("test:ch:user1")
 	session := sessions.GetOrCreateActive("test:ch:user1")
-	_ = session
+	if session.GetAgentSessionID() != "sess-aaa" {
+		t.Fatalf("expected session to point to most recent (sess-aaa), got %q", session.GetAgentSessionID())
+	}
+}
+
+func TestCmdContinue_ByIndex(t *testing.T) {
+	p := &stubPlatformEngine{n: "test"}
+	agent := &switchableAgent{
+		sessions: []AgentSessionInfo{
+			{ID: "sess-aaa", Summary: "First session", MessageCount: 5},
+			{ID: "sess-bbb", Summary: "Second session", MessageCount: 3},
+			{ID: "sess-ccc", Summary: "Third session", MessageCount: 1},
+		},
+	}
+	e := NewEngine("test", agent, []Platform{p}, "", LangEnglish)
+
+	msg := &Message{SessionKey: "test:ch:user1", Content: "/continue 2", ReplyCtx: "ctx"}
+	e.handleCommand(p, msg, msg.Content)
+
+	sent := p.getSent()
+	foundContinue := false
+	for _, s := range sent {
+		if strings.Contains(s, "Second session") {
+			foundContinue = true
+		}
+	}
+	if !foundContinue {
+		t.Fatalf("expected continue confirmation with session #2, got %v", sent)
+	}
+
+	// Verify session was created and points to session #2
+	_, sessions := e.sessionContextForKey("test:ch:user1")
+	session := sessions.GetOrCreateActive("test:ch:user1")
+	if session.GetAgentSessionID() != "sess-bbb" {
+		t.Fatalf("expected session to point to sess-bbb, got %q", session.GetAgentSessionID())
+	}
+}
+
+func TestCmdContinue_InvalidIndex(t *testing.T) {
+	p := &stubPlatformEngine{n: "test"}
+	agent := &switchableAgent{
+		sessions: []AgentSessionInfo{
+			{ID: "sess-aaa", Summary: "First session", MessageCount: 5},
+		},
+	}
+	e := NewEngine("test", agent, []Platform{p}, "", LangEnglish)
+
+	msg := &Message{SessionKey: "test:ch:user1", Content: "/continue 99", ReplyCtx: "ctx"}
+	e.handleCommand(p, msg, msg.Content)
+
+	sent := p.getSent()
+	foundError := false
+	for _, s := range sent {
+		if strings.Contains(s, "not found") || strings.Contains(s, "99") {
+			foundError = true
+		}
+	}
+	if !foundError {
+		t.Fatalf("expected error for invalid index, got %v", sent)
+	}
 }
 
 // --- 6. /memory ---
