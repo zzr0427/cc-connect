@@ -460,6 +460,7 @@ const (
 	MsgSearchHint     MsgKey = "search_hint"
 
 	MsgBuiltinCmdNew       MsgKey = "new"
+	MsgBuiltinCmdContinue  MsgKey = "continue"
 	MsgBuiltinCmdList      MsgKey = "list"
 	MsgBuiltinCmdSearch    MsgKey = "search"
 	MsgBuiltinCmdSwitch    MsgKey = "switch"
@@ -3094,6 +3095,13 @@ var messages = map[MsgKey]map[Language]string{
 		LangTraditionalChinese: "建立新會話，參數: [名稱]",
 		LangJapanese:           "新しいセッションを開始、引数: [名前]",
 		LangSpanish:            "Iniciar una nueva sesión, arg: [nombre]",
+	},
+	MsgBuiltinCmdContinue: {
+		LangEnglish:            "Continue from a session (fork), arg: [number]",
+		LangChinese:            "从会话继续（fork），参数：[序号]",
+		LangTraditionalChinese: "從會話繼續（fork），參數：[序號]",
+		LangJapanese:           "セッションから続行（フォーク）、引数：[番号]",
+		LangSpanish:            "Continuar desde una sesión (bifurcar), arg: [número]",
 	},
 	MsgBuiltinCmdList: {
 		LangEnglish:            "List agent sessions",
