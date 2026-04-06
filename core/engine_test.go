@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/chenhg5/cc-connect/config"
 )
 
 // --- stubs for Engine tests ---
@@ -3356,6 +3358,121 @@ func TestCmdDir_ExpandsTilde(t *testing.T) {
 		if agent.workDir != tc.wantDir {
 			t.Errorf("input %q: workDir = %q, want %q", tc.input, agent.workDir, tc.wantDir)
 		}
+	}
+}
+
+func TestCmdDir_WorkspaceAlias(t *testing.T) {
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("cannot determine home dir:", err)
+	}
+
+	tempDir := t.TempDir()
+	wikiDir := filepath.Join(tempDir, "wiki_zzr")
+	if err := os.MkdirAll(wikiDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll %q: %v", wikiDir, err)
+	}
+
+	p := &stubPlatformEngine{n: "plain"}
+	agent := &stubWorkDirAgent{workDir: filepath.Join(tempDir, "project-a")}
+	e := NewEngine("test", agent, []Platform{p}, t.TempDir(), LangEnglish)
+
+	// Configure workspace aliases
+	err = e.SetWorkspaces([]config.WorkspaceConfig{
+		{Name: "wiki", Path: wikiDir},
+		{Name: "docs", Path: filepath.Join(tempDir, "nonexistent")}, // should be skipped
+	})
+	if err != nil {
+		t.Fatalf("SetWorkspaces error: %v", err)
+	}
+
+	msg := &Message{SessionKey: "test:user1", ReplyCtx: "ctx"}
+
+	// Test switching by workspace alias
+	e.cmdDir(p, msg, []string{"wiki"})
+
+	if agent.workDir != wikiDir {
+		t.Fatalf("workDir = %q, want %q (workspace alias 'wiki')", agent.workDir, wikiDir)
+	}
+
+	// Verify success message contains the directory
+	if len(p.sent) != 1 || !strings.Contains(p.sent[0], wikiDir) {
+		t.Fatalf("sent = %v, want directory changed message", p.sent)
+	}
+
+	// Test invalid workspace alias falls back to path parsing
+	p.sent = nil
+	agent.workDir = filepath.Join(tempDir, "project-a")
+	e.cmdDir(p, msg, []string{"nonexistent-alias"})
+
+	// Should fail with invalid path error since nonexistent-alias is not a valid path
+	if len(p.sent) == 0 {
+		t.Fatal("expected error message for invalid workspace alias")
+	}
+	if !strings.Contains(strings.ToLower(p.sent[0]), "not exist") {
+		t.Fatalf("sent = %q, want 'does not exist' error", p.sent[0])
+	}
+
+	// Test ~ expansion in workspace config
+	p.sent = nil
+	homeDocsDir := filepath.Join(homeDir, "Documents")
+	if err := os.MkdirAll(homeDocsDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll %q: %v", homeDocsDir, err)
+	}
+	agent2 := &stubWorkDirAgent{workDir: tempDir}
+	e2 := NewEngine("test2", agent2, []Platform{p}, t.TempDir(), LangEnglish)
+	err = e2.SetWorkspaces([]config.WorkspaceConfig{
+		{Name: "mydocs", Path: "~/Documents"},
+	})
+	if err != nil {
+		t.Fatalf("SetWorkspaces error: %v", err)
+	}
+	e2.cmdDir(p, msg, []string{"mydocs"})
+	if agent2.workDir != homeDocsDir {
+		t.Fatalf("workDir = %q, want %q (workspace alias with ~ expansion)", agent2.workDir, homeDocsDir)
+	}
+}
+
+func TestCmdDir_ShowsWorkspaceAliases(t *testing.T) {
+	tempDir := t.TempDir()
+	wikiDir := filepath.Join(tempDir, "wiki_zzr")
+	projectDir := filepath.Join(tempDir, "project")
+	if err := os.MkdirAll(wikiDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll %q: %v", wikiDir, err)
+	}
+	if err := os.MkdirAll(projectDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll %q: %v", projectDir, err)
+	}
+
+	p := &stubPlatformEngine{n: "plain"}
+	agent := &stubWorkDirAgent{workDir: projectDir}
+	e := NewEngine("test", agent, []Platform{p}, t.TempDir(), LangEnglish)
+
+	// Configure workspace aliases
+	err := e.SetWorkspaces([]config.WorkspaceConfig{
+		{Name: "wiki", Path: wikiDir},
+		{Name: "project", Path: projectDir},
+	})
+	if err != nil {
+		t.Fatalf("SetWorkspaces error: %v", err)
+	}
+
+	msg := &Message{SessionKey: "test:user1", ReplyCtx: "ctx"}
+
+	// Run /dir with no args to show current directory and aliases
+	e.cmdDir(p, msg, nil)
+
+	if len(p.sent) != 1 {
+		t.Fatalf("sent = %d, want 1", len(p.sent))
+	}
+
+	// Verify output contains workspace aliases section
+	output := p.sent[0]
+	if !strings.Contains(output, "wiki") || !strings.Contains(output, wikiDir) {
+		t.Fatalf("sent = %q, want workspace alias 'wiki' and its path", output)
+	}
+	if !strings.Contains(output, "project") || !strings.Contains(output, projectDir) {
+		t.Fatalf("sent = %q, want workspace alias 'project' and its path", output)
 	}
 }
 

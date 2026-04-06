@@ -18,6 +18,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/chenhg5/cc-connect/config"
 )
 
 const maxPlatformMessageLen = 4000
@@ -188,6 +190,7 @@ type Engine struct {
 	dirHistory       *DirHistory
 	baseWorkDir      string
 	projectState     *ProjectStateStore
+	workspaces       map[string]string // workspace aliases: name -> absolute path
 
 	// Auto-compress settings
 	autoCompressEnabled   bool
@@ -775,7 +778,40 @@ func (e *Engine) SetProjectStateStore(store *ProjectStateStore) {
 	e.projectState = store
 }
 
-// RemoveCommand removes a custom command by name. Returns false if not found.
+// SetWorkspaces loads workspace aliases from config for the /dir command.
+// Each workspace is a name -> path mapping that users can reference by name.
+func (e *Engine) SetWorkspaces(workspaces []config.WorkspaceConfig) error {
+	if err := e.loadWorkspaces(workspaces); err != nil {
+		return err
+	}
+	return nil
+}
+
+// loadWorkspaces parses workspace configs and builds the alias map.
+func (e *Engine) loadWorkspaces(workspaces []config.WorkspaceConfig) error {
+	e.workspaces = make(map[string]string)
+	for _, ws := range workspaces {
+		path := ws.Path
+		// Expand ~ to home directory
+		if strings.HasPrefix(path, "~/") {
+			if home, err := os.UserHomeDir(); err == nil {
+				path = filepath.Join(home, path[2:])
+			}
+		}
+		// Validate path exists and is a directory
+		if info, err := os.Stat(path); err != nil || !info.IsDir() {
+			slog.Warn("workspace: invalid path, skipped", "name", ws.Name, "path", path, "error", err)
+			continue
+		}
+		// Convert to absolute path
+		if abs, err := filepath.Abs(path); err == nil {
+			path = abs
+		}
+		e.workspaces[ws.Name] = path
+	}
+	return nil
+}
+
 func (e *Engine) RemoveCommand(name string) bool {
 	return e.commands.Remove(name)
 }
@@ -3624,36 +3660,46 @@ func (e *Engine) dirApply(agent Agent, sessions *SessionManager, interactiveKey,
 	arg := strings.Join(args, " ")
 	var newDir string
 
-	if idx, err := strconv.Atoi(strings.TrimSpace(arg)); err == nil && idx > 0 {
-		if e.dirHistory != nil {
-			newDir = e.dirHistory.Get(e.name, idx)
-			if newDir == "" {
-				return e.i18n.Tf(MsgDirInvalidIndex, idx), ""
+	// Check for workspace alias first
+	if arg != "" && e.workspaces != nil {
+		if wsPath, ok := e.workspaces[arg]; ok {
+			newDir = wsPath
+		}
+	}
+
+	// If not a workspace alias, parse as path or history index
+	if newDir == "" {
+		if idx, err := strconv.Atoi(strings.TrimSpace(arg)); err == nil && idx > 0 {
+			if e.dirHistory != nil {
+				newDir = e.dirHistory.Get(e.name, idx)
+				if newDir == "" {
+					return e.i18n.Tf(MsgDirInvalidIndex, idx), ""
+				}
+			} else {
+				return e.i18n.T(MsgDirNoHistory), ""
+			}
+		} else if arg == "-" {
+			if e.dirHistory != nil {
+				newDir = e.dirHistory.Previous(e.name)
+				if newDir == "" {
+					return e.i18n.T(MsgDirNoPrevious), ""
+				}
+			} else {
+				return e.i18n.T(MsgDirNoHistory), ""
 			}
 		} else {
-			return e.i18n.T(MsgDirNoHistory), ""
-		}
-	} else if arg == "-" {
-		if e.dirHistory != nil {
-			newDir = e.dirHistory.Previous(e.name)
-			if newDir == "" {
-				return e.i18n.T(MsgDirNoPrevious), ""
+			newDir = filepath.Clean(arg)
+			if strings.HasPrefix(newDir, "~") {
+				if homeDir, err := os.UserHomeDir(); err == nil {
+					newDir = filepath.Join(homeDir, strings.TrimPrefix(newDir, "~"))
+				}
+			} else if !filepath.IsAbs(newDir) {
+				baseDir := currentDir
+				if baseDir == "" {
+					baseDir, _ = os.Getwd()
+				}
+				newDir = filepath.Join(baseDir, newDir)
 			}
-		} else {
-			return e.i18n.T(MsgDirNoHistory), ""
-		}
-	} else {
-		newDir = filepath.Clean(arg)
-		if strings.HasPrefix(newDir, "~") {
-			if homeDir, err := os.UserHomeDir(); err == nil {
-				newDir = filepath.Join(homeDir, strings.TrimPrefix(newDir, "~"))
-			}
-		} else if !filepath.IsAbs(newDir) {
-			baseDir := currentDir
-			if baseDir == "" {
-				baseDir, _ = os.Getwd()
-			}
-			newDir = filepath.Join(baseDir, newDir)
 		}
 	}
 	if absDir, err := filepath.Abs(newDir); err == nil {
@@ -3705,6 +3751,15 @@ func (e *Engine) cmdDir(p Platform, msg *Message, args []string) {
 		}
 		var sb strings.Builder
 		sb.WriteString(e.i18n.Tf(MsgDirCurrent, currentDir))
+
+		// Show workspace aliases if configured
+		if len(e.workspaces) > 0 {
+			sb.WriteString("\n\n")
+			sb.WriteString(e.i18n.T(MsgDirWorkspaceTitle))
+			for name, path := range e.workspaces {
+				sb.WriteString(fmt.Sprintf("\n  • %s → %s", name, path))
+			}
+		}
 
 		if e.dirHistory != nil {
 			history := e.dirHistory.List(e.name)
@@ -4597,6 +4652,12 @@ func langDisplayName(lang Language) string {
 }
 
 func (e *Engine) cmdHelp(p Platform, msg *Message) {
+	// DingTalk supports CardSender but does not support tab navigation in help cards.
+	// Fallback to plain text to show all commands.
+	if p.Name() == "dingtalk" {
+		e.reply(p, msg.ReplyCtx, e.i18n.T(MsgHelp))
+		return
+	}
 	if !supportsCards(p) {
 		e.reply(p, msg.ReplyCtx, e.i18n.T(MsgHelp))
 		return
@@ -8483,10 +8544,13 @@ func (e *Engine) cmdConfig(p Platform, msg *Message, args []string) {
 // ── /whoami command ─────────────────────────────────────────
 
 func (e *Engine) cmdWhoami(p Platform, msg *Message) {
+	slog.Debug("cmdWhoami: checking card support", "platform", p.Name(), "supportsCards", supportsCards(p))
 	if supportsCards(p) {
+		slog.Debug("cmdWhoami: sending card")
 		e.replyWithCard(p, msg.ReplyCtx, e.renderWhoamiCard(msg))
 		return
 	}
+	slog.Debug("cmdWhoami: sending text")
 	e.reply(p, msg.ReplyCtx, e.formatWhoamiText(msg))
 }
 

@@ -155,9 +155,13 @@ func main() {
 				}
 			}
 			ps.SetProviders(providers)
+			slog.Info("providers configured", "project", proj.Name, "count", len(providers))
 			if active, _ := proj.Agent.Options["provider"].(string); active != "" {
 				ps.SetActiveProvider(active)
+				slog.Info("active provider set", "project", proj.Name, "provider", active)
 			}
+		} else {
+			slog.Info("provider switcher status", "project", proj.Name, "is_switcher", ok, "providers_count", len(proj.Agent.Providers))
 		}
 
 		var platforms []core.Platform
@@ -207,6 +211,13 @@ func main() {
 		engine.SetAttachmentSendEnabled(cfg.AttachmentSend != "off")
 		engine.SetBaseWorkDir(workDir)
 		engine.SetProjectStateStore(projectState)
+
+		// Wire workspace aliases
+		if len(cfg.Workspaces) > 0 {
+			if err := engine.SetWorkspaces(cfg.Workspaces); err != nil {
+				slog.Warn("workspace: failed to load aliases", "project", proj.Name, "error", err)
+			}
+		}
 
 		// Wire multi-workspace mode
 		if proj.Mode == "multi-workspace" {

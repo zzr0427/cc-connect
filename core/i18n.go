@@ -505,6 +505,8 @@ const (
 	MsgDirCardEmptyHistory MsgKey = "dir_card_empty_history"
 	MsgDirCardReset        MsgKey = "dir_card_reset"
 	MsgDirCardPrev         MsgKey = "dir_card_prev"
+	MsgDirWorkspaceTitle   MsgKey = "dir_workspace_title"
+	MsgDirWorkspaceHint    MsgKey = "dir_workspace_hint"
 
 	// Multi-workspace messages
 	MsgWsNotEnabled            MsgKey = "ws_not_enabled"
@@ -3307,11 +3309,11 @@ var messages = map[MsgKey]map[Language]string{
 		LangSpanish:            "✅ El directorio de trabajo se restauró al valor predeterminado configurado: `%s`",
 	},
 	MsgDirUsage: {
-		LangEnglish:            "Usage: `/dir <path>`\n       `/dir reset`\nExample: `/dir ../project`",
-		LangChinese:            "用法: `/dir <路径>`\n      `/dir reset`\n示例: `/dir ../project`",
-		LangTraditionalChinese: "用法: `/dir <路徑>`\n      `/dir reset`\n範例: `/dir ../project`",
-		LangJapanese:           "使い方: `/dir <パス>`\n       `/dir reset`\n例: `/dir ../project`",
-		LangSpanish:            "Uso: `/dir <ruta>`\n      `/dir reset`\nEjemplo: `/dir ../project`",
+		LangEnglish:            "Usage: `/dir <path>`\n       `/dir <workspace-alias>`\n       `/dir reset`\n       `/dir -` (previous)\nExample: `/dir ../project` or `/dir wiki`",
+		LangChinese:            "用法：`/dir <路径>`\n      `/dir <工作空间别名>`\n      `/dir reset`\n      `/dir -` (返回上一个)\n示例：`/dir ../project` 或 `/dir wiki`",
+		LangTraditionalChinese: "用法：`/dir <路徑>`\n      `/dir <工作空間別名>`\n      `/dir reset`\n      `/dir -` (返回上一个)\n示例：`/dir ../project` 或 `/dir wiki`",
+		LangJapanese:           "使い方：`/dir <パス>`\n       `/dir <ワークスペースエイリアス>`\n       `/dir reset`\n       `/dir -` (前へ)\n例：`/dir ../project` または `/dir wiki`",
+		LangSpanish:            "Uso: `/dir <ruta>`\n       `/dir <alias-workspace>`\n       `/dir reset`\n       `/dir -` (anterior)\nEjemplo: `/dir ../project` o `/dir wiki`",
 	},
 	MsgDirNotSupported: {
 		LangEnglish:            "This agent does not support dynamic work directory switching.",
@@ -3396,6 +3398,20 @@ var messages = map[MsgKey]map[Language]string{
 		LangTraditionalChinese: "上一目錄",
 		LangJapanese:           "前へ",
 		LangSpanish:            "Anterior",
+	},
+	MsgDirWorkspaceTitle: {
+		LangEnglish:            "💼 Workspace aliases:",
+		LangChinese:            "💼 工作空间别名:",
+		LangTraditionalChinese: "💼 工作空間別名:",
+		LangJapanese:           "💼 ワークスペースエイリアス:",
+		LangSpanish:            "💼 Alias de workspace:",
+	},
+	MsgDirWorkspaceHint: {
+		LangEnglish:            "💡 Use `/dir <alias>` to switch to a workspace.",
+		LangChinese:            "💡 使用 `/dir <别名>` 切换到工作空间。",
+		LangTraditionalChinese: "💡 使用 `/dir <別名>` 切換到工作空間。",
+		LangJapanese:           "💡 `/dir <エイリアス>` でワークスペースに切り替え。",
+		LangSpanish:            "💡 Usa `/dir <alias>` para cambiar a un workspace.",
 	},
 
 	// Multi-workspace messages

@@ -28,6 +28,7 @@ type replyContext struct {
 	sessionWebhook  string
 	conversationId  string
 	senderStaffId   string
+	conversationType string // "1" for private chat, "2" for group chat
 }
 
 type downloadResponse struct {
@@ -44,6 +45,7 @@ type Platform struct {
 	streamClient          *dingtalkClient.StreamClient
 	streamCtxCancel       context.CancelFunc
 	handler               core.MessageHandler
+	cardNavHandler        core.CardNavigationHandler
 	dedup                 core.MessageDedup
 	httpClient            *http.Client
 	tokenMu               sync.Mutex
@@ -94,6 +96,12 @@ func New(opts map[string]any) (core.Platform, error) {
 
 func (p *Platform) Name() string { return "dingtalk" }
 
+// SetCardNavigationHandler sets the handler for card navigation callbacks.
+// Implements core.CardNavigable interface.
+func (p *Platform) SetCardNavigationHandler(h core.CardNavigationHandler) {
+	p.cardNavHandler = h
+}
+
 func (p *Platform) Start(handler core.MessageHandler) error {
 	p.handler = handler
 
@@ -140,7 +148,7 @@ func (p *Platform) Start(handler core.MessageHandler) error {
 }
 
 func (p *Platform) onMessage(data *chatbot.BotCallbackDataModel) {
-	slog.Debug("dingtalk: message received", "user", data.SenderNick, "msgtype", data.Msgtype)
+	slog.Debug("dingtalk: message received", "user", data.SenderNick, "msgtype", data.Msgtype, "staff_id", data.SenderStaffId, "sender_id", data.SenderId)
 
 	if p.dedup.IsDuplicate(data.MsgId) {
 		slog.Debug("dingtalk: duplicate message ignored", "msg_id", data.MsgId)
@@ -155,8 +163,15 @@ func (p *Platform) onMessage(data *chatbot.BotCallbackDataModel) {
 		}
 	}
 
-	if !core.AllowList(p.allowFrom, data.SenderStaffId) {
-		slog.Debug("dingtalk: message from unauthorized user", "user", data.SenderStaffId)
+	// Use SenderStaffId if available, otherwise fall back to SenderId
+	// In private chats, SenderStaffId may be empty, so SenderId is the correct user ID
+	userID := data.SenderStaffId
+	if userID == "" {
+		userID = data.SenderId
+	}
+
+	if !core.AllowList(p.allowFrom, userID) {
+		slog.Debug("dingtalk: message from unauthorized user", "user", userID)
 		return
 	}
 
@@ -164,7 +179,15 @@ func (p *Platform) onMessage(data *chatbot.BotCallbackDataModel) {
 	if p.shareSessionInChannel {
 		sessionKey = fmt.Sprintf("dingtalk:%s", data.ConversationId)
 	} else {
-		sessionKey = fmt.Sprintf("dingtalk:%s:%s", data.ConversationId, data.SenderStaffId)
+		sessionKey = fmt.Sprintf("dingtalk:%s:%s", data.ConversationId, userID)
+	}
+
+	// Handle interactive card button clicks
+	// When a user clicks a button on an interactiveCard, DingTalk sends a callback
+	// with button information in the Content field.
+	if data.Msgtype == "interactiveCard" {
+		p.handleCardClick(data, sessionKey)
+		return
 	}
 
 	// Handle audio messages
@@ -177,19 +200,70 @@ func (p *Platform) onMessage(data *chatbot.BotCallbackDataModel) {
 	msg := &core.Message{
 		SessionKey: sessionKey,
 		Platform:   "dingtalk",
-		UserID:     data.SenderStaffId,
+		UserID:     userID,
 		UserName:   data.SenderNick,
 		ChatName:   data.ConversationTitle,
 		Content:    data.Text.Content,
 		MessageID:  data.MsgId,
 		ReplyCtx: replyContext{
-			sessionWebhook:  data.SessionWebhook,
-			conversationId:  data.ConversationId,
-			senderStaffId:   data.SenderStaffId,
+			sessionWebhook:   data.SessionWebhook,
+			conversationId:   data.ConversationId,
+			senderStaffId:    userID,
+			conversationType: data.ConversationType,
 		},
 	}
 
 	p.handler(p, msg)
+}
+
+// handleCardClick processes interactive card button clicks.
+// DingTalk sends the button key/action in the Content field.
+func (p *Platform) handleCardClick(data *chatbot.BotCallbackDataModel, sessionKey string) {
+	slog.Debug("dingtalk: card click received", "user", data.SenderNick, "msgtype", data.Msgtype)
+
+	// Extract action from the Content field
+	// For interactiveCard callbacks, DingTalk sends:
+	// { "buttonKey": "...", "action": "...", "outGoingRobotContext": { "session_key": "..." } }
+	var actionVal string
+	var callbackSessionKey string
+
+	if data.Content != nil {
+		if contentMap, ok := data.Content.(map[string]interface{}); ok {
+			// Try to get action from button click
+			if action, ok := contentMap["action"].(string); ok {
+				actionVal = action
+			}
+			// Also check for buttonKey (older format)
+			if actionVal == "" {
+				if buttonKey, ok := contentMap["buttonKey"].(string); ok {
+					actionVal = buttonKey
+				}
+			}
+			// Extract session_key from outGoingRobotContext if present
+			if ctx, ok := contentMap["outGoingRobotContext"].(map[string]interface{}); ok {
+				if sk, ok := ctx["session_key"].(string); ok {
+					callbackSessionKey = sk
+				}
+			}
+		}
+	}
+
+	// Use callback session_key if provided, otherwise use the one from conversation
+	if callbackSessionKey != "" {
+		sessionKey = callbackSessionKey
+	}
+
+	// If no action found, log and return
+	if actionVal == "" {
+		slog.Debug("dingtalk: card click missing action", "msgId", data.MsgId, "content", data.Content)
+		return
+	}
+
+	// Call the card navigation handler
+	if p.cardNavHandler != nil {
+		slog.Debug("dingtalk: calling cardNavHandler", "action", actionVal, "session_key", sessionKey)
+		p.cardNavHandler(actionVal, sessionKey)
+	}
 }
 
 func (p *Platform) handleAudioMessage(data *chatbot.BotCallbackDataModel, sessionKey string) {

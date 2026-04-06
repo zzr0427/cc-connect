@@ -23,6 +23,7 @@ type Config struct {
 	Projects          []ProjectConfig         `toml:"projects"`
 	Commands          []CommandConfig         `toml:"commands"`     // global custom slash commands
 	Aliases           []AliasConfig           `toml:"aliases"`      // global command aliases
+	Workspaces        []WorkspaceConfig       `toml:"workspaces"`   // named workspace aliases for /dir command
 	BannedWords       []string                `toml:"banned_words"` // messages containing any of these words are blocked
 	Log               LogConfig               `toml:"log"`
 	Language          string                  `toml:"language"` // "en" or "zh", default is "en"
@@ -39,6 +40,12 @@ type Config struct {
 	Bridge            BridgeConfig            `toml:"bridge"`
 	Management        ManagementConfig        `toml:"management"`
 	IdleTimeoutMins   *int                    `toml:"idle_timeout_mins,omitempty"` // max minutes between agent events; 0 = no timeout; default 120
+}
+
+// WorkspaceConfig defines a named workspace alias for quick directory switching.
+type WorkspaceConfig struct {
+	Name string `toml:"name"` // alias name (e.g., "wiki")
+	Path string `toml:"path"` // absolute path or path with ~ for home dir
 }
 
 // CronConfig controls cron job behavior.

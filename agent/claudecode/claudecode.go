@@ -288,6 +288,7 @@ func (a *Agent) ListSessions(ctx context.Context) ([]core.AgentSessionInfo, erro
 	}
 
 	projectDir := findProjectDir(homeDir, absWorkDir)
+	slog.Debug("claudecode: ListSessions", "work_dir", absWorkDir, "project_dir", projectDir)
 	if projectDir == "" {
 		return nil, nil
 	}
@@ -806,43 +807,58 @@ func findProjectDir(homeDir, absWorkDir string) string {
 	projectsBase := filepath.Join(homeDir, ".claude", "projects")
 
 	// Build candidate keys: different ways Claude Code might encode the path.
-	// Claude Code replaces path separators, colons, and underscores with "-".
+	// Claude Code replaces path separators, colons, underscores, and dots with "-".
 	candidates := []string{
 		// Unix-style: replace OS separator with "-"
 		strings.ReplaceAll(absWorkDir, string(filepath.Separator), "-"),
 		// Windows: replace both "\" and ":" with "-"
 		strings.NewReplacer("/", "-", "\\", "-", ":", "-").Replace(absWorkDir),
-		// Claude Code also replaces underscores with "-"
-		strings.NewReplacer("/", "-", "\\", "-", ":", "-", "_", "-").Replace(absWorkDir),
+		// Claude Code also replaces underscores and dots with "-"
+		strings.NewReplacer("/", "-", "\\", "-", ":", "-", "_", "-", ".", "-").Replace(absWorkDir),
 	}
 	// Also try with forward slashes (config might use forward slashes on Windows)
 	fwd := strings.ReplaceAll(absWorkDir, "\\", "/")
 	candidates = append(candidates, strings.ReplaceAll(fwd, "/", "-"))
 
+	slog.Debug("claudecode: findProjectDir", "absWorkDir", absWorkDir, "candidates", candidates)
+
 	for _, key := range candidates {
 		dir := filepath.Join(projectsBase, key)
+		slog.Debug("claudecode: checking candidate", "dir", dir)
 		if _, err := os.Stat(dir); err == nil {
+			slog.Debug("claudecode: found project dir", "dir", dir)
 			return dir
 		}
 	}
 
 	// Fallback: scan the projects directory and find a match by
 	// comparing the tail of the encoded path (case-insensitive for Windows).
+	slog.Debug("claudecode: trying fallback scan")
 	entries, err := os.ReadDir(projectsBase)
 	if err != nil {
+		slog.Debug("claudecode: ReadDir failed", "error", err)
 		return ""
 	}
 
-	normWork := strings.ToLower(strings.NewReplacer("/", "-", "\\", "-", ":", "-", "_", "-").Replace(absWorkDir))
+	slog.Debug("claudecode: ReadDir found entries", "count", len(entries))
+	normWork := strings.ToLower(strings.NewReplacer("/", "-", "\\", "-", ":", "-", "_", "-", ".", "-").Replace(absWorkDir))
+	slog.Debug("claudecode: normalized work dir", "normWork", normWork)
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
 		normEntry := strings.ToLower(entry.Name())
-		if normEntry == normWork {
-			return filepath.Join(projectsBase, entry.Name())
+		matched := normEntry == normWork
+		slog.Debug("claudecode: comparing", "normEntry", normEntry, "normWork", normWork, "match", matched,
+			"normEntry_len", len(normEntry), "normWork_len", len(normWork),
+			"normEntry_bytes", []byte(normEntry), "normWork_bytes", []byte(normWork))
+		if matched {
+			result := filepath.Join(projectsBase, entry.Name())
+			slog.Debug("claudecode: fallback found match", "dir", result)
+			return result
 		}
 	}
 
+	slog.Debug("claudecode: no match found in fallback")
 	return ""
 }
