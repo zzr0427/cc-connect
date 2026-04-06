@@ -2844,6 +2844,7 @@ var builtinCommands = []struct {
 	id    string
 }{
 	{[]string{"new"}, "new"},
+	{[]string{"continue", "cont"}, "continue"},
 	{[]string{"list", "sessions"}, "list"},
 	{[]string{"switch"}, "switch"},
 	{[]string{"name", "rename"}, "name"},
@@ -2998,6 +2999,8 @@ func (e *Engine) handleCommand(p Platform, msg *Message, raw string) bool {
 	switch cmdID {
 	case "new":
 		e.cmdNew(p, msg, args)
+	case "continue":
+		e.cmdContinue(p, msg, args)
 	case "list":
 		e.cmdList(p, msg, args)
 	case "switch":
@@ -3358,6 +3361,34 @@ func (e *Engine) cmdNew(p Platform, msg *Message, args []string) {
 	} else {
 		e.reply(p, msg.ReplyCtx, e.i18n.T(MsgNewSessionCreated))
 	}
+}
+
+// cmdContinue creates a new session that continues from the most recent agent session.
+// This is equivalent to `claude --continue` — it forks the most recent session in the workspace.
+func (e *Engine) cmdContinue(p Platform, msg *Message, args []string) {
+	_, sessions, interactiveKey, err := e.commandContext(p, msg)
+	if err != nil {
+		e.reply(p, msg.ReplyCtx, e.i18n.Tf(MsgWsResolutionError, err))
+		return
+	}
+
+	slog.Info("cmdContinue: cleaning up old session", "session_key", msg.SessionKey)
+	e.cleanupInteractiveState(interactiveKey)
+	slog.Info("cmdContinue: cleanup done, creating continue session", "session_key", msg.SessionKey)
+
+	// Clear old session's agent session ID
+	old := sessions.GetOrCreateActive(msg.SessionKey)
+	old.SetAgentSessionID("", "")
+	old.ClearHistory()
+	sessions.Save()
+
+	// Create new session with ContinueSession marker
+	// This tells the agent to use --continue flag to resume the most recent session
+	sessions.NewSession(msg.SessionKey, "")
+	session := sessions.GetOrCreateActive(msg.SessionKey)
+	session.SetAgentSessionID(ContinueSession, "")
+
+	e.reply(p, msg.ReplyCtx, e.i18n.T(MsgContinueSession))
 }
 
 const listPageSize = 20
@@ -4685,6 +4716,7 @@ func helpCardGroups() []helpCardGroup {
 			titleKey: MsgHelpSessionSection,
 			items: []helpCardItem{
 				{command: "/new", action: "act:/new"},
+				{command: "/continue", action: "act:/continue"},
 				{command: "/list", action: "nav:/list"},
 				{command: "/current", action: "nav:/current"},
 				{command: "/switch", action: "nav:/list"},
@@ -6470,6 +6502,20 @@ func (e *Engine) executeCardAction(cmd, args, sessionKey string) {
 		_, sessions := e.sessionContextForKey(sessionKey)
 		e.cleanupInteractiveState(interactiveKey)
 		sessions.NewSession(sessionKey, "")
+
+	case "/continue":
+		interactiveKey := e.interactiveKeyForSessionKey(sessionKey)
+		_, sessions := e.sessionContextForKey(sessionKey)
+		e.cleanupInteractiveState(interactiveKey)
+		// Clear old session
+		old := sessions.GetOrCreateActive(sessionKey)
+		old.SetAgentSessionID("", "")
+		old.ClearHistory()
+		sessions.Save()
+		// Create new session with ContinueSession marker
+		sessions.NewSession(sessionKey, "")
+		session := sessions.GetOrCreateActive(sessionKey)
+		session.SetAgentSessionID(ContinueSession, "")
 
 	case "/delete-mode":
 		e.executeDeleteModeAction(sessionKey, args)

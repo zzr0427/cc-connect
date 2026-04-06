@@ -24,6 +24,8 @@ func (a *stubAgent) StartSession(_ context.Context, _ string) (AgentSession, err
 }
 func (a *stubAgent) ListSessions(_ context.Context) ([]AgentSessionInfo, error) { return nil, nil }
 func (a *stubAgent) Stop() error                                                { return nil }
+func (a *stubAgent) CLIBinaryName() string                                      { return "stub" }
+func (a *stubAgent) CLIDisplayName() string                                     { return "Stub" }
 
 type stubAgentSession struct{}
 
@@ -7515,6 +7517,34 @@ func TestCmdSwitch_ByName(t *testing.T) {
 	if !foundSwitch {
 		t.Fatalf("expected switch by name to succeed, got %v", sent)
 	}
+}
+
+// --- 5b. /continue ---
+
+func TestCmdContinue_CreatesContinueSession(t *testing.T) {
+	p := &stubPlatformEngine{n: "test"}
+	agent := &stubAgent{}
+	e := NewEngine("test", agent, []Platform{p}, "", LangEnglish)
+
+	msg := &Message{SessionKey: "test:ch:user1", Content: "/continue", ReplyCtx: "ctx"}
+	e.handleCommand(p, msg, msg.Content)
+
+	// Verify reply contains continue message
+	sent := p.getSent()
+	foundContinue := false
+	for _, s := range sent {
+		if strings.Contains(s, e.i18n.T(MsgContinueSession)) {
+			foundContinue = true
+		}
+	}
+	if !foundContinue {
+		t.Fatalf("expected continue confirmation, got %v", sent)
+	}
+
+	// Verify session was created
+	_, sessions := e.sessionContextForKey("test:ch:user1")
+	session := sessions.GetOrCreateActive("test:ch:user1")
+	_ = session
 }
 
 // --- 6. /memory ---

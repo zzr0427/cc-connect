@@ -393,6 +393,7 @@ const (
 
 	MsgNewSessionCreated     MsgKey = "new_session_created"
 	MsgNewSessionCreatedName MsgKey = "new_session_created_name"
+	MsgContinueSession       MsgKey = "continue_session"
 	MsgSessionAutoResetIdle  MsgKey = "session_auto_reset_idle"
 
 	MsgDeleteUsage              MsgKey = "delete_usage"
@@ -2700,6 +2701,13 @@ var messages = map[MsgKey]map[Language]string{
 		LangTraditionalChinese: "✅ 新會話已建立：**%s**",
 		LangJapanese:           "✅ 新しいセッションを作成しました：**%s**",
 		LangSpanish:            "✅ Nueva sesión creada: **%s**",
+	},
+	MsgContinueSession: {
+		LangEnglish:            "🔄 Continuing from your most recent session...",
+		LangChinese:            "🔄 正在继续你最近的会话...",
+		LangTraditionalChinese: "🔄 正在繼續你最近的會話...",
+		LangJapanese:           "🔄 最新のセッションから続行します...",
+		LangSpanish:            "🔄 Continuando desde tu sesión más reciente...",
 	},
 	MsgSessionAutoResetIdle: {
 		LangEnglish:            "⏰ Session auto-reset after %d minute(s) of inactivity.",
